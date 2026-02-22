@@ -4,470 +4,541 @@ import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   FiMessageCircle, FiCamera, FiMic, FiSend, FiSun, FiCloud, FiDroplet, 
-  FiWind, FiThermometer, FiCalendar, FiMapPin, FiUsers, FiAward 
+  FiWind, FiThermometer, FiCalendar, FiMapPin, FiUsers, FiAward,
+  FiTrendingUp, FiClock, FiCheckCircle, FiAlertCircle
 } from 'react-icons/fi';
-import { FaLeaf, FaSeedling, FaTint, FaWhatsapp, FaTwitter, FaFacebook } from 'react-icons/fa';
-import { BsFillChatFill, BsImageFill, BsMicFill, BsSendFill } from 'react-icons/bs';
-import { GiPotato, GiCorn, GiCoffeeBeans, GiBananaBunch, GiPlantSeed } from 'react-icons/gi';
+import { 
+  FaLeaf, FaSeedling, FaTint, FaWhatsapp, FaTwitter, FaFacebook,
+  FaRegSmile, FaRegFrown, FaRegMeh, FaRegLaugh, FaStar, FaChartLine
+} from 'react-icons/fa';
+import { 
+  GiPotato, GiCorn, GiCoffeeBeans, GiBananaBunch, GiPlantSeed,
+  GiWheat, GiSunflower, GiHarvest, GiIrrigation, GiFertilizer,
+  GiInsectJaws, GiFungalInfection, GiWaterDrop, GiSun
+} from 'react-icons/gi';
 import ImageUploader from './ImageUploader';
 import MicButton from './MicButton';
 
+// Types for messages
+interface Message {
+  id: string;
+  type: 'user' | 'assistant';
+  content: string;
+  timestamp: Date;
+  attachments?: string[];
+  sentiment?: 'positive' | 'neutral' | 'negative';
+}
+
+// Crop knowledge base
+const cropKnowledge = {
+  potatoes: {
+    name: "Ibirayi",
+    icon: <GiPotato />,
+    diseases: [
+      { name: "Indwara y'ibara (Blight)", treatment: "Koresha imiti igabanya indwara, tandukanya ibirayi birwaye", severity: "high" },
+      { name: "Indwara y'umukara (Blackleg)", treatment: "Koresha ifumbire igerwaye, gabanya amazi", severity: "medium" },
+      { name: "Indwara y'ibibara (Scab)", treatment: "Hinga mu butaka butari umwuka, koresha ifumbire", severity: "low" }
+    ],
+    tips: [
+      "Hinga mu butaka butemba neza",
+      "Koresha ifumbire ya NPK",
+      "Hinga mu gihe cy'izuba"
+    ]
+  },
+  maize: {
+    name: "Ibigori",
+    icon: <GiCorn />,
+    diseases: [
+      { name: "Indwara y'ibara (Leaf Blight)", treatment: "Koresha imiti igabanya indwara, gabanya ubushyuhe", severity: "high" },
+      { name: "Indwara y'umukara (Smut)", treatment: "Tandukanya ibigori birwaye, koresha ifumbire", severity: "medium" },
+      { name: "Indwara y'ibibara (Rust)", treatment: "Koresha imiti igabanya indwara, hinga mu gihe", severity: "low" }
+    ],
+    tips: [
+      "Hinga mu gihe cy'imvura",
+      "Koresha ifumbire ya Urea",
+      "Hinga mu butaka bwiza"
+    ]
+  },
+  coffee: {
+    name: "Ikawa",
+    icon: <GiCoffeeBeans />,
+    diseases: [
+      { name: "Indwara y'ibara (Leaf Rust)", treatment: "Koresha imiti igabanya indwara, gabanya ubushyuhe", severity: "high" },
+      { name: "Indwara y'umukara (Berry Disease)", treatment: "Tandukanya imbuto zirwaye, koresha ifumbire", severity: "high" },
+      { name: "Indwara y'ibibara (Cercospora)", treatment: "Koresha imiti igabanya indwara", severity: "medium" }
+    ],
+    tips: [
+      "Hinga mu butaka bwiza",
+      "Koresha ifumbire ya potasiyumu",
+      "Hinga mu gihe cy'izuba"
+    ]
+  }
+};
+
+// Quick responses for common questions
+const quickResponses = [
+  {
+    keywords: ['muraho', 'hello', 'hi', 'hey', 'mwiriwe', 'mwaramutse'],
+    response: {
+      rw: "Muraho! Ni gute nshobora kugufasha mu buhinzi bwawe uyu munsi?",
+      en: "Hello! How can I help you with your farming today?"
+    }
+  },
+  {
+    keywords: ['weather', 'ibihe', 'imvura', 'izuba'],
+    response: {
+      rw: "Ibihe by'igihe: Ubushyuhe 24°C, imvura 12mm, izuba 8h. Hinge mu gihe cy'izuba!",
+      en: "Current weather: Temperature 24°C, rainfall 12mm, sunlight 8h. Plant during sunny hours!"
+    }
+  },
+  {
+    keywords: ['fertilizer', 'ifumbire', 'manure'],
+    response: {
+      rw: "Koresha ifumbire ya NPK 17-17-17 cyangwa ifumbire y'imborera. Ikoreshwa buri mezi 3.",
+      en: "Use NPK 17-17-17 fertilizer or compost manure. Apply every 3 months."
+    }
+  }
+];
+
 export default function Chat() {
-    const [question, setQuestion] = useState('');
-    const [answer, setAnswer] = useState<string | null>(null);
-    const [loading, setLoading] = useState(false);
-    const [image, setImage] = useState<string | null>(null);
-    const [showImageUpload, setShowImageUpload] = useState(false);
-    const [greeting, setGreeting] = useState('');
-    const [activeTab, setActiveTab] = useState('ask');
-    const [weather, setWeather] = useState({ temp: 24, condition: 'Sunny', humidity: 65 });
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      id: '1',
+      type: 'assistant',
+      content: "Muraho! Ni iki wifuza kumenya ku bihinwa byawe?",
+      timestamp: new Date(),
+      sentiment: 'positive'
+    }
+  ]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [image, setImage] = useState<string | null>(null);
+  const [showImageUpload, setShowImageUpload] = useState(false);
+  const [selectedCrop, setSelectedCrop] = useState<string | null>(null);
+  const [typingIndicator, setTypingIndicator] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // Auto-scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Auto-resize textarea
+  useEffect(() => {
+    if (inputRef.current) {
+      inputRef.current.style.height = 'auto';
+      inputRef.current.style.height = `${inputRef.current.scrollHeight}px`;
+    }
+  }, [input]);
+
+  const analyzeSentiment = (text: string): 'positive' | 'neutral' | 'negative' => {
+    const positiveWords = ['murakoze', 'thanks', 'good', 'neza', 'byiza', 'helpful'];
+    const negativeWords = ['problem', 'disease', 'indwara', 'difficult', 'tough', 'nibi'];
     
-    const chatEndRef = useRef<HTMLDivElement>(null);
+    const lowerText = text.toLowerCase();
+    const positiveCount = positiveWords.filter(w => lowerText.includes(w)).length;
+    const negativeCount = negativeWords.filter(w => lowerText.includes(w)).length;
+    
+    if (positiveCount > negativeCount) return 'positive';
+    if (negativeCount > positiveCount) return 'negative';
+    return 'neutral';
+  };
 
-    // Set greeting based on time of day
-    useEffect(() => {
-        const hour = new Date().getHours();
-        if (hour < 12) {
-            setGreeting('Mwaramutse 🌅');
-        } else if (hour < 17) {
-            setGreeting('Mwiriwe ☀️');
-        } else {
-            setGreeting('Mwiriwe neza 🌙');
-        }
-    }, []);
+  const getQuickResponse = (input: string) => {
+    const lowerInput = input.toLowerCase();
+    const match = quickResponses.find(q => 
+      q.keywords.some(k => lowerInput.includes(k))
+    );
+    return match ? match.response : null;
+  };
 
-    const handleSubmit = async () => {
-        if (!question.trim() && !image) return;
-        
-        setLoading(true);
-        setAnswer(null);
-        
-        // Mock response for demo - In production, this would call your API
-        setTimeout(() => {
-            const responses = [
-                {
-                    keywords: ['potato', 'ibirayi', 'blight', 'indwara'],
-                    response: {
-                        rw: "Ibirayi byawe bishobora kuba bifite indwara y'ibibara. Dore ibyiza byo gukora:\n\n1. Koresha ifumbire igerwaye\n2. Tandukanya ibirayi birwaye n'ibizima\n3. Hinga mu butaka bwiza butemba neza\n4. Koresha imiti igabanya indwara",
-                        en: "Your potatoes might have blight. Here's what to do:\n\n1. Use quality fertilizer\n2. Separate diseased from healthy potatoes\n3. Plant in well-drained soil\n4. Use preventive fungicides"
-                    }
-                },
-                {
-                    keywords: ['maize', 'ibigori', 'fertilizer', 'ifumbire'],
-                    response: {
-                        rw: "Ibigori byawe bikeneye ifumbire ikize. Mushobora gukoresha:\n\n1. Ifumbire y'imborera (compost)\n2. Ifumbire ya NPK 17-17-17\n3. Ifumbire ya Urea nyuma y'amezi abiri",
-                        en: "Your maize needs rich fertilizer. You can use:\n\n1. Compost manure\n2. NPK 17-17-17 fertilizer\n3. Urea after two months"
-                    }
-                },
-                {
-                    keywords: ['coffee', 'ikawa', 'disease', 'indwara'],
-                    response: {
-                        rw: "Indwara z'ikawa zirwanywa gute:\n\n1. Gukata amashami yanduye\n2. Koresha imiti igerwaye\n3. Gukora insyo nziza\n4. Gutera ibiti bitarwara",
-                        en: "Prevent coffee diseases by:\n\n1. Pruning infected branches\n2. Using quality fungicides\n3. Maintaining good drainage\n4. Planting resistant varieties"
-                    }
-                }
-            ];
+  const handleSend = async () => {
+    if (!input.trim() && !image) return;
 
-            // Find matching response or use default
-            const matched = responses.find(r => 
-                r.keywords.some(k => question.toLowerCase().includes(k))
-            );
-            
-            if (matched) {
-                setAnswer(matched.response.rw + "\n\n---\n\n" + matched.response.en);
-            } else {
-                setAnswer(
-                    "Murakoze kubaza! Dushobora kugufasha guhinga neza. Twifuza ko wongera ukabaza ikibazo cyawe gifite amakuru arambuye.\n\n" +
-                    "Thank you for asking! We can help you farm better. Please ask your question with more details."
-                );
-            }
-            setLoading(false);
-        }, 2000);
+    // Add user message
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      type: 'user',
+      content: input,
+      timestamp: new Date(),
+      attachments: image ? [image] : undefined,
+      sentiment: analyzeSentiment(input)
     };
+    
+    setMessages(prev => [...prev, userMessage]);
+    setInput('');
+    setImage(null);
+    setLoading(true);
+    setTypingIndicator(true);
 
-    const handleVoiceCapture = async (audioBase64: string) => {
-        setLoading(true);
-        setTimeout(() => {
-            setAnswer("Numvise ijwi ryawe! Ushaka kumenya iki? / I heard your voice! What do you want to know?");
-            setLoading(false);
-        }, 1500);
-    };
+    // Simulate typing
+    setTimeout(() => {
+      setTypingIndicator(false);
+      
+      // Check for quick response
+      const quickResponse = getQuickResponse(userMessage.content);
+      
+      if (quickResponse) {
+        const assistantMessage: Message = {
+          id: (Date.now() + 1).toString(),
+          type: 'assistant',
+          content: quickResponse.rw + "\n\n" + quickResponse.en,
+          timestamp: new Date(),
+          sentiment: 'positive'
+        };
+        setMessages(prev => [...prev, assistantMessage]);
+        setLoading(false);
+        return;
+      }
 
-    const handleImageUpload = (imageData: string) => {
-        setImage(imageData);
-        setShowImageUpload(false);
-        // Auto-analyze after upload
-        setTimeout(() => {
-            setAnswer(
-                "Napfoye ishusho y'igihingwa cyawe. Bisa nk'igihingwa gifite indwara y'ibara ry'umuhondo. Ukeneye gukoresha ifumbire ya potasiyumu.\n\n" +
-                "I've analyzed your crop image. It appears to have yellow spot disease. You need to apply potassium fertilizer."
-            );
-        }, 1000);
-    };
+      // Check for crop-specific questions
+      let response = "";
+      if (userMessage.content.toLowerCase().includes('potato') || userMessage.content.toLowerCase().includes('ibirayi')) {
+        response = `**Ibirayi (Potatoes)**\n\n`;
+        response += `**Indwara z'ibirayi:**\n`;
+        cropKnowledge.potatoes.diseases.forEach(d => {
+          response += `• ${d.name}: ${d.treatment}\n`;
+        });
+        response += `\n**Inama:**\n`;
+        cropKnowledge.potatoes.tips.forEach(t => {
+          response += `• ${t}\n`;
+        });
+      } else if (userMessage.content.toLowerCase().includes('maize') || userMessage.content.toLowerCase().includes('ibigori')) {
+        response = `**Ibigori (Maize)**\n\n`;
+        response += `**Indwara z'ibigori:**\n`;
+        cropKnowledge.maize.diseases.forEach(d => {
+          response += `• ${d.name}: ${d.treatment}\n`;
+        });
+        response += `\n**Inama:**\n`;
+        cropKnowledge.maize.tips.forEach(t => {
+          response += `• ${t}\n`;
+        });
+      } else if (userMessage.content.toLowerCase().includes('coffee') || userMessage.content.toLowerCase().includes('ikawa')) {
+        response = `**Ikawa (Coffee)**\n\n`;
+        response += `**Indwara z'ikawa:**\n`;
+        cropKnowledge.coffee.diseases.forEach(d => {
+          response += `• ${d.name}: ${d.treatment}\n`;
+        });
+        response += `\n**Inama:**\n`;
+        cropKnowledge.coffee.tips.forEach(t => {
+          response += `• ${t}\n`;
+        });
+      } else {
+        response = "Murakoze kubaza! Dushobora kugufasha mu buhinzi bwawe. Ushobora kubaza ibijyanye n'ibirayi, ibigori, ikawa, cyangwa ibindi bihinwa.\n\nThank you for asking! We can help with your farming. You can ask about potatoes, maize, coffee, or other crops.";
+      }
 
-    const quickQuestions = [
-        { rw: "Ni iki kibazo n'ibirayi byanjye?", en: "What's wrong with my potatoes?", icon: <GiPotato className="text-3xl" />, color: "from-amber-500 to-amber-600" },
-        { rw: "Igihe cyiza cyo gutera ibigori?", en: "Best time to plant maize?", icon: <GiCorn className="text-3xl" />, color: "from-yellow-500 to-yellow-600" },
-        { rw: "Indwara z'ikawa nkirengana gute?", en: "Prevent coffee disease?", icon: <GiCoffeeBeans className="text-3xl" />, color: "from-brown-500 to-brown-600" },
-        { rw: "Ifumbire ihemeje ku birayi?", en: "Best potato fertilizer?", icon: <GiPlantSeed className="text-3xl" />, color: "from-green-500 to-green-600" },
-    ];
+      const assistantMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        type: 'assistant',
+        content: response,
+        timestamp: new Date(),
+        sentiment: 'positive'
+      };
+      setMessages(prev => [...prev, assistantMessage]);
+      setLoading(false);
+    }, 1500);
+  };
 
-    const crops = [
-        { name: "Ibirayi", icon: <GiPotato />, color: "bg-amber-100 text-amber-700" },
-        { name: "Ibigori", icon: <GiCorn />, color: "bg-yellow-100 text-yellow-700" },
-        { name: "Ikawa", icon: <GiCoffeeBeans />, color: "bg-brown-100 text-brown-700" },
-        { name: "Ibitoki", icon: <GiBananaBunch />, color: "bg-green-100 text-green-700" },
-    ];
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
 
-    return (
-        <div className="max-w-7xl mx-auto px-4 py-8">
-            {/* Hero Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-                {[
-                    { icon: <FiUsers />, value: "10,000+", label: "Abahinzi bafashwe", sub: "Farmers Helped", color: "from-blue-500 to-blue-600" },
-                    { icon: <FiAward />, value: "95%", label: "Kunyurwa", sub: "Satisfaction Rate", color: "from-green-500 to-green-600" },
-                    { icon: <FiCalendar />, value: "24/7", label: "Ubufasha buhoraho", sub: "24/7 Support", color: "from-purple-500 to-purple-600" },
-                    { icon: <FiMapPin />, value: "30+", label: "Uturere", sub: "Districts", color: "from-orange-500 to-orange-600" },
-                ].map((stat, idx) => (
-                    <motion.div
-                        key={idx}
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: idx * 0.1 }}
-                        className={`bg-gradient-to-br ${stat.color} rounded-2xl p-6 text-white shadow-xl`}
-                    >
-                        <div className="flex items-center justify-between mb-4">
-                            <div className="text-3xl">{stat.icon}</div>
-                            <div className="text-3xl font-bold">{stat.value}</div>
-                        </div>
-                        <div className="text-lg font-semibold">{stat.label}</div>
-                        <div className="text-sm opacity-90">{stat.sub}</div>
-                    </motion.div>
-                ))}
-            </div>
+  const handleImageUpload = (imageData: string) => {
+    setImage(imageData);
+    setShowImageUpload(false);
+    
+    // Auto-analyze image
+    setTimeout(() => {
+      const assistantMessage: Message = {
+        id: Date.now().toString(),
+        type: 'assistant',
+        content: "Napfoye ishusho y'igihingwa cyawe. Bisa nk'igihingwa gifite indwara y'ibara ry'umuhondo. Ukeneye gukoresha ifumbire ya potasiyumu.\n\nI've analyzed your crop image. It appears to have yellow spot disease. You need to apply potassium fertilizer.",
+        timestamp: new Date(),
+        sentiment: 'neutral'
+      };
+      setMessages(prev => [...prev, assistantMessage]);
+    }, 1000);
+  };
 
-            {/* Main Content Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                {/* Left Column - Weather & Info */}
-                <div className="lg:col-span-1 space-y-6">
-                    {/* Weather Card */}
-                    <motion.div
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        className="bg-white rounded-2xl shadow-xl p-6"
-                    >
-                        <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-                            <FiCloud className="text-blue-500" />
-                            Ibihe by'igihe / Current Weather
-                        </h3>
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <div className="text-4xl font-bold text-gray-800">{weather.temp}°C</div>
-                                <div className="text-gray-600">{weather.condition}</div>
-                                <div className="text-sm text-gray-500 mt-2">Umwanda: {weather.humidity}%</div>
-                            </div>
-                            <div className="text-6xl">☀️</div>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2 mt-4">
-                            <div className="text-center p-2 bg-blue-50 rounded-lg">
-                                <FiThermometer className="mx-auto text-blue-500 mb-1" />
-                                <div className="text-xs">Min 18°</div>
-                            </div>
-                            <div className="text-center p-2 bg-blue-50 rounded-lg">
-                                <FiWind className="mx-auto text-blue-500 mb-1" />
-                                <div className="text-xs">Wind 12km</div>
-                            </div>
-                            <div className="text-center p-2 bg-blue-50 rounded-lg">
-                                <FiDroplet className="mx-auto text-blue-500 mb-1" />
-                                <div className="text-xs">Rain 30%</div>
-                            </div>
-                        </div>
-                    </motion.div>
+  const handleVoiceCapture = async (audioBase64: string) => {
+    setLoading(true);
+    setTimeout(() => {
+      const assistantMessage: Message = {
+        id: Date.now().toString(),
+        type: 'assistant',
+        content: "Numvise ijwi ryawe! Ushaka kumenya ibijyanye n'ibirayi?",
+        timestamp: new Date(),
+        sentiment: 'positive'
+      };
+      setMessages(prev => [...prev, assistantMessage]);
+      setLoading(false);
+    }, 1500);
+  };
 
-                    {/* Popular Crops */}
-                    <motion.div
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: 0.1 }}
-                        className="bg-white rounded-2xl shadow-xl p-6"
-                    >
-                        <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-                            <FaSeedling className="text-green-500" />
-                            Ibihinwa by'u Rwanda / Local Crops
-                        </h3>
-                        <div className="space-y-3">
-                            {crops.map((crop, idx) => (
-                                <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-xl hover:bg-gray-100 transition">
-                                    <div className="flex items-center gap-3">
-                                        <div className={`w-10 h-10 ${crop.color} rounded-lg flex items-center justify-center text-xl`}>
-                                            {crop.icon}
-                                        </div>
-                                        <span className="font-medium">{crop.name}</span>
-                                    </div>
-                                    <button className="text-sm text-green-600 hover:text-green-700">Ask →</button>
-                                </div>
-                            ))}
-                        </div>
-                    </motion.div>
+  const formatTime = (date: Date) => {
+    return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  };
 
-                    {/* Tips Card */}
-                    <motion.div
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: 0.2 }}
-                        className="bg-gradient-to-br from-green-600 to-green-700 rounded-2xl shadow-xl p-6 text-white"
-                    >
-                        <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                            <FiAward />
-                            Inama y'umunsi / Tip of the Day
-                        </h3>
-                        <p className="text-green-100 mb-4">
-                            "Hinga ibirayi mu butaka butemba neza kugirango wirinde indwara z'ibara"
-                        </p>
-                        <p className="text-sm text-green-200">
-                            "Plant potatoes in well-drained soil to prevent blight"
-                        </p>
-                    </motion.div>
+  const getSentimentIcon = (sentiment?: 'positive' | 'neutral' | 'negative') => {
+    switch(sentiment) {
+      case 'positive': return <FaRegLaugh className="text-green-500" />;
+      case 'negative': return <FaRegFrown className="text-red-500" />;
+      default: return <FaRegMeh className="text-yellow-500" />;
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-[800px] bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden">
+      {/* Chat Header */}
+      <div className="bg-gradient-to-r from-green-600 to-green-700 p-4 text-white flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center text-xl backdrop-blur-sm">
+            🌾
+          </div>
+          <div>
+            <h3 className="font-semibold">Nova AgriSense Assistant</h3>
+            <p className="text-xs text-green-100 flex items-center gap-1">
+              <span className="w-2 h-2 bg-green-300 rounded-full animate-pulse"></span>
+              Online • Ready to help
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button className="p-2 hover:bg-white/10 rounded-lg transition">
+            <FiTrendingUp />
+          </button>
+          <button className="p-2 hover:bg-white/10 rounded-lg transition">
+            <FiClock />
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Actions Bar */}
+      <div className="bg-gray-50 border-b border-gray-200 p-2 flex gap-2 overflow-x-auto">
+        {Object.entries(cropKnowledge).map(([key, crop]) => (
+          <button
+            key={key}
+            onClick={() => setSelectedCrop(key)}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition ${
+              selectedCrop === key 
+                ? 'bg-green-600 text-white' 
+                : 'bg-white text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            <span className="text-lg">{crop.icon}</span>
+            <span>{crop.name}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Messages Area */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <AnimatePresence>
+          {messages.map((message) => (
+            <motion.div
+              key={message.id}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, x: -100 }}
+              className={`flex ${message.type === 'user' ? 'justify-end' : 'justify-start'}`}
+            >
+              <div className={`flex max-w-[80%] ${message.type === 'user' ? 'flex-row-reverse' : 'flex-row'} gap-3`}>
+                {/* Avatar */}
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
+                  message.type === 'user' 
+                    ? 'bg-blue-100 text-blue-600' 
+                    : 'bg-green-100 text-green-600'
+                }`}>
+                  {message.type === 'user' ? '👤' : '🌾'}
                 </div>
 
-                {/* Right Column - Chat Area */}
-                <div className="lg:col-span-2">
-                    {/* Greeting Card */}
-                    <motion.div
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="bg-gradient-to-r from-green-600 via-green-500 to-emerald-500 rounded-2xl p-8 mb-6 text-white shadow-2xl"
-                    >
-                        <div className="flex items-center gap-6">
-                            <div className="w-20 h-20 bg-white/20 rounded-2xl flex items-center justify-center text-4xl backdrop-blur-lg">
-                                🌾
-                            </div>
-                            <div>
-                                <h2 className="text-3xl font-bold mb-2">{greeting}</h2>
-                                <p className="text-xl text-green-100 mb-1">
-                                    Ni iki wifuza kumenya ku bihinwa byawe uyu munsi?
-                                </p>
-                                <p className="text-green-200">
-                                    What would you like to know about your crops today?
-                                </p>
-                            </div>
-                        </div>
-                    </motion.div>
-
-                    {/* Image preview */}
-                    <AnimatePresence>
-                        {image && (
-                            <motion.div
-                                initial={{ opacity: 0, scale: 0.9 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.9 }}
-                                className="mb-4 relative"
-                            >
-                                <img
-                                    src={image}
-                                    alt="Uploaded crop"
-                                    className="w-full h-48 object-cover rounded-xl border-4 border-green-500 shadow-lg"
-                                />
-                                <button
-                                    onClick={() => setImage(null)}
-                                    className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 flex items-center justify-center hover:bg-red-600 shadow-lg"
-                                >
-                                    ×
-                                </button>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-
-                    {/* Input Card */}
-                    <motion.div
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: 0.1 }}
-                        className="bg-white rounded-2xl shadow-xl p-6 mb-6"
-                    >
-                        <div className="flex gap-4 mb-4 border-b border-gray-200 pb-4">
-                            <button
-                                onClick={() => setActiveTab('ask')}
-                                className={`flex items-center gap-2 px-4 py-2 rounded-lg transition ${
-                                    activeTab === 'ask' 
-                                        ? 'bg-green-600 text-white' 
-                                        : 'text-gray-600 hover:bg-gray-100'
-                                }`}
-                            >
-                                <FiMessageCircle />
-                                <span>Ask</span>
-                            </button>
-                            <button
-                                onClick={() => setShowImageUpload(!showImageUpload)}
-                                className={`flex items-center gap-2 px-4 py-2 rounded-lg transition ${
-                                    showImageUpload 
-                                        ? 'bg-blue-600 text-white' 
-                                        : 'text-gray-600 hover:bg-gray-100'
-                                }`}
-                            >
-                                <FiCamera />
-                                <span>Upload Photo</span>
-                            </button>
-                        </div>
-
-                        <textarea
-                            className="w-full p-4 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent text-lg resize-none"
-                            rows={4}
-                            placeholder="Andika ikibazo cyawe hano mu Kinyarwanda... (Type your question in Kinyarwanda...)"
-                            value={question}
-                            onChange={(e) => setQuestion(e.target.value)}
-                        />
-
-                        <div className="flex items-center gap-3 mt-4">
-                            <MicButton onVoiceCapture={handleVoiceCapture} />
-                            
-                            <motion.button
-                                whileHover={{ scale: 1.05 }}
-                                whileTap={{ scale: 0.95 }}
-                                onClick={handleSubmit}
-                                disabled={loading || (!question.trim() && !image)}
-                                className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-green-600 to-green-700 text-white rounded-xl hover:from-green-700 hover:to-green-800 disabled:from-gray-400 disabled:to-gray-500 disabled:cursor-not-allowed transition shadow-lg ml-auto"
-                            >
-                                {loading ? (
-                                    <>
-                                        <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                        <span>Rindaho...</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <BsSendFill />
-                                        <span>Ohereza</span>
-                                    </>
-                                )}
-                            </motion.button>
-                        </div>
-
-                        {/* Image uploader */}
-                        <AnimatePresence>
-                            {showImageUpload && (
-                                <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: 'auto' }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    className="mt-4 overflow-hidden"
-                                >
-                                    <div className="p-4 border-2 border-dashed border-gray-300 rounded-xl">
-                                        <ImageUploader onImageUploaded={handleImageUpload} />
-                                    </div>
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
-                    </motion.div>
-
-                    {/* Quick Questions Grid */}
-                    <div className="mb-6">
-                        <h3 className="text-lg font-semibold text-gray-700 mb-4 flex items-center gap-2">
-                            <BsFillChatFill className="text-green-600" />
-                            Ibibazo byihuse / Quick Questions
-                        </h3>
-                        <div className="grid grid-cols-2 gap-4">
-                            {quickQuestions.map((q, idx) => (
-                                <motion.button
-                                    key={idx}
-                                    whileHover={{ scale: 1.02, y: -2 }}
-                                    whileTap={{ scale: 0.98 }}
-                                    onClick={() => setQuestion(q.rw)}
-                                    className={`p-4 bg-gradient-to-br ${q.color} rounded-xl shadow-lg hover:shadow-xl transition text-white`}
-                                >
-                                    <div className="flex items-center gap-3 mb-2">
-                                        {q.icon}
-                                        <span className="text-sm opacity-90">{q.en}</span>
-                                    </div>
-                                    <div className="font-medium text-sm">{q.rw}</div>
-                                </motion.button>
-                            ))}
-                        </div>
+                {/* Message Content */}
+                <div>
+                  <div className={`rounded-2xl p-3 ${
+                    message.type === 'user'
+                      ? 'bg-blue-600 text-white rounded-br-none'
+                      : 'bg-gray-100 text-gray-800 rounded-bl-none'
+                  }`}>
+                    {/* Sentiment indicator for assistant messages */}
+                    {message.type === 'assistant' && message.sentiment && (
+                      <div className="flex items-center gap-1 mb-1 text-xs">
+                        {getSentimentIcon(message.sentiment)}
+                      </div>
+                    )}
+                    
+                    {/* Message text */}
+                    <div className="whitespace-pre-wrap text-sm">
+                      {message.content}
                     </div>
 
-                    {/* Answer Display */}
-                    <AnimatePresence>
-                        {answer && (
-                            <motion.div
-                                initial={{ opacity: 0, y: 20 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -20 }}
-                                className="bg-gradient-to-br from-green-50 to-emerald-50 border-2 border-green-200 rounded-2xl p-6 shadow-xl"
-                            >
-                                <div className="flex items-center gap-3 mb-4">
-                                    <div className="w-12 h-12 bg-green-600 rounded-xl flex items-center justify-center text-white text-2xl">
-                                        🌱
-                                    </div>
-                                    <div>
-                                        <h3 className="font-bold text-green-800 text-lg">
-                                            Inama y'umuhinzi
-                                        </h3>
-                                        <p className="text-sm text-green-600">Farmer's Advice</p>
-                                    </div>
-                                </div>
-                                
-                                <div className="prose max-w-none">
-                                    <p className="text-gray-800 whitespace-pre-wrap text-lg leading-relaxed">
-                                        {answer}
-                                    </p>
-                                </div>
+                    {/* Attachments */}
+                    {message.attachments && message.attachments.length > 0 && (
+                      <div className="mt-2">
+                        <img 
+                          src={message.attachments[0]} 
+                          alt="Attachment" 
+                          className="max-w-full h-auto max-h-48 rounded-lg"
+                        />
+                      </div>
+                    )}
+                  </div>
 
-                                <div className="flex justify-end mt-4 gap-2">
-                                    <button
-                                        onClick={() => setAnswer(null)}
-                                        className="px-4 py-2 text-sm text-green-700 hover:text-green-800"
-                                    >
-                                        Gufunga
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            // Share logic here
-                                        }}
-                                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm flex items-center gap-2"
-                                    >
-                                        <FaWhatsapp />
-                                        Share
-                                    </button>
-                                </div>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
+                  {/* Timestamp */}
+                  <div className={`text-xs text-gray-500 mt-1 ${
+                    message.type === 'user' ? 'text-right' : 'text-left'
+                  }`}>
+                    {formatTime(message.timestamp)}
+                  </div>
                 </div>
+              </div>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+
+        {/* Typing Indicator */}
+        {typingIndicator && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex justify-start"
+          >
+            <div className="bg-gray-100 rounded-2xl p-4 rounded-bl-none">
+              <div className="flex gap-1">
+                <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '0s' }}></span>
+                <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></span>
+                <span className="w-2 h-2 bg-gray-500 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></span>
+              </div>
             </div>
+          </motion.div>
+        )}
+        
+        <div ref={messagesEndRef} />
+      </div>
 
-            {/* Loading Overlay */}
-            <AnimatePresence>
-                {loading && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50"
-                    >
-                        <motion.div
-                            initial={{ scale: 0.9 }}
-                            animate={{ scale: 1 }}
-                            className="bg-white rounded-2xl p-8 shadow-2xl text-center max-w-sm"
-                        >
-                            <div className="relative w-32 h-32 mx-auto mb-4">
-                                <div className="absolute inset-0 border-4 border-green-200 rounded-full"></div>
-                                <div className="absolute inset-0 border-4 border-green-600 border-t-transparent rounded-full animate-spin"></div>
-                                <div className="absolute inset-0 flex items-center justify-center text-4xl">
-                                    🌱
-                                </div>
-                            </div>
-                            <p className="text-2xl font-semibold text-gray-800 mb-2">Nova iratekereza...</p>
-                            <p className="text-gray-600 mb-4">Nova is thinking about your farm...</p>
-                            <div className="flex justify-center gap-2">
-                                <span className="w-2 h-2 bg-green-600 rounded-full animate-bounce" style={{ animationDelay: '0s' }}></span>
-                                <span className="w-2 h-2 bg-green-600 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></span>
-                                <span className="w-2 h-2 bg-green-600 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></span>
-                            </div>
-                        </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+      {/* Image Preview */}
+      <AnimatePresence>
+        {image && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="px-4 pt-4"
+          >
+            <div className="relative inline-block">
+              <img 
+                src={image} 
+                alt="Preview" 
+                className="h-20 w-20 object-cover rounded-lg border-2 border-green-500"
+              />
+              <button
+                onClick={() => setImage(null)}
+                className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm hover:bg-red-600"
+              >
+                ×
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-            <div ref={chatEndRef} />
+      {/* Image Uploader Modal */}
+      <AnimatePresence>
+        {showImageUpload && (
+          <motion.div
+            initial={{ opacity: 0, y: 100 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 100 }}
+            className="absolute bottom-20 left-4 right-4 bg-white rounded-xl shadow-2xl border border-gray-200 p-4 z-10"
+          >
+            <ImageUploader onImageUploaded={handleImageUpload} />
+            <button
+              onClick={() => setShowImageUpload(false)}
+              className="absolute top-2 right-2 text-gray-500 hover:text-gray-700"
+            >
+              ✕
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Input Area */}
+      <div className="border-t border-gray-200 p-4">
+        <div className="flex items-end gap-2">
+          <div className="flex-1 bg-gray-100 rounded-2xl p-2">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyPress={handleKeyPress}
+              placeholder="Andika ikibazo cyawe hano..."
+              className="w-full bg-transparent outline-none resize-none max-h-32 px-2 py-1 text-sm"
+              rows={1}
+            />
+            <div className="flex items-center justify-between px-2 pb-1">
+              <div className="flex gap-1">
+                <button
+                  onClick={() => setShowImageUpload(true)}
+                  className="p-1.5 hover:bg-gray-200 rounded-lg text-gray-600 transition"
+                >
+                  <FiCamera size={18} />
+                </button>
+                <MicButton onVoiceCapture={handleVoiceCapture} />
+              </div>
+              <button
+                onClick={handleSend}
+                disabled={!input.trim() && !image}
+                className={`p-1.5 rounded-lg transition ${
+                  !input.trim() && !image
+                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                    : 'bg-green-600 text-white hover:bg-green-700'
+                }`}
+              >
+                <FiSend size={18} />
+              </button>
+            </div>
+          </div>
         </div>
-    );
+
+        {/* Quick Action Chips */}
+        <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
+          {['Indwara z'ibirayi', 'Ifumbire y'ibigori', 'Igihe cyo gutera', 'Ibihe'].map((chip, idx) => (
+            <button
+              key={idx}
+              onClick={() => setInput(chip)}
+              className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-full text-xs text-gray-700 whitespace-nowrap transition"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Loading Overlay */}
+      <AnimatePresence>
+        {loading && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-black/5 backdrop-blur-[1px] flex items-center justify-center"
+          >
+            <div className="bg-white rounded-2xl p-6 shadow-2xl text-center">
+              <div className="relative w-16 h-16 mx-auto mb-3">
+                <div className="absolute inset-0 border-4 border-green-200 rounded-full"></div>
+                <div className="absolute inset-0 border-4 border-green-600 border-t-transparent rounded-full animate-spin"></div>
+                <div className="absolute inset-0 flex items-center justify-center text-2xl">
+                  🌱
+                </div>
+              </div>
+              <p className="text-gray-800 font-medium">Nova iratekereza...</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }
